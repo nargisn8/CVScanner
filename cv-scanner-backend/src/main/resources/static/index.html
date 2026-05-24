@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BulkCV-SecureLens Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 font-sans">
+
+<div class="container mx-auto px-4 py-8">
+    <header class="flex justify-between items-center border-b border-gray-700 pb-4 mb-8">
+        <h1 class="text-3xl font-bold text-indigo-400">📄 BulkCV-SecureLens</h1>
+        <div id="authStatus" class="text-sm bg-red-900/50 border border-red-700 px-3 py-1 rounded">
+            Sistemə giriş edilməyib
+        </div>
+    </header>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div class="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700">
+            <h2 class="text-xl font-semibold mb-4 text-indigo-300">🔑 Sistemə Giriş</h2>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs uppercase text-gray-400 mb-1">İstifadəçi Adı</label>
+                    <input id="username" type="text" value="hr_user" class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-indigo-50">
+                </div>
+                <div>
+                    <label class="block text-xs uppercase text-gray-400 mb-1">Şifrə</label>
+                    <input id="password" type="password" value="hr123" class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-indigo-50">
+                </div>
+                <button onclick="login()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded text-sm transition">Giriş Et və Token Al</button>
+            </div>
+        </div>
+
+        <div class="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700">
+            <h2 class="text-xl font-semibold mb-4 text-indigo-300">📦 Toplu CV Yükləmə (.ZIP)</h2>
+            <div class="space-y-4">
+                <p class="text-xs text-gray-400">İçərisində yüzlərlə PDF/DOCX olan .zip arxivini seçin:</p>
+                <input id="zipFile" type="file" accept=".zip" class="w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-indigo-900 file:text-indigo-200 hover:file:bg-indigo-800">
+                <button onclick="uploadZip()" class="w-full bg-green-600 hover:bg-green-500 text-white font-medium py-2 rounded text-sm transition">Spring Batch Job-u Başlat</button>
+                <div id="uploadProgress" class="text-xs text-yellow-400 mt-2"></div>
+            </div>
+        </div>
+
+        <div class="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700 flex flex-col justify-between">
+            <div>
+                <h2 class="text-xl font-semibold mb-4 text-indigo-300">📊 Hesabat Al</h2>
+                <p class="text-sm text-gray-400 mb-4">Bazaya yazılmış bütün namizədlərin məlumatlarını Excel-də açmaq üçün CSV formatında dərhal endirin.</p>
+            </div>
+            <button onclick="exportCsv()" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-medium py-2 rounded text-sm transition flex items-center justify-center gap-2">
+                📥 CSV Hesabatını Endir
+            </button>
+        </div>
+    </div>
+
+    <div class="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700 mt-8">
+        <h2 class="text-xl font-semibold mb-6 text-indigo-300">🔍 Analiz Olunmuş Namizədlər (Dinamik Filtr)</h2>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+            <input id="searchSkill" type="text" placeholder="Bacarıq (məs: Java, Docker)" class="bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none">
+            <input id="searchExp" type="number" placeholder="Minimum Təcrübə (İl)" class="bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none">
+            <button onclick="searchCandidates()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded text-sm transition">Filtrlə və Axtar</button>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                <tr class="border-b border-gray-700 bg-gray-900/50 text-gray-400 text-xs uppercase">
+                    <th class="p-3">ID</th>
+                    <th class="p-3">Ad Soyad</th>
+                    <th class="p-3">Təcrübə (İl)</th>
+                    <th class="p-3">Bacarıqlar</th>
+                    <th class="p-3">Məkan</th>
+                    <th class="p-3">İş Modeli</th>
+                </tr>
+                </thead>
+                <tbody id="candidateTableBody" class="text-sm divide-y divide-gray-700 text-gray-300">
+                <tr>
+                    <td colspan="6" class="p-4 text-center text-gray-500">Axtarış düyməsinə klikləyin və ya CV yükləyin.</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    let jwtToken = "";
+
+    // 1. JWT Login funksiyası
+    async function login() {
+        const user = document.getElementById("username").value;
+        const pass = document.getElementById("password").value;
+
+        try {
+            const response = await fetch('/api/v1/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: user, password: pass })
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+                jwtToken = data.token;
+                document.getElementById("authStatus").innerText = "🔒 Giriş Uğurludur (Token Aktiv)";
+                document.getElementById("authStatus").className = "text-sm bg-green-900/50 border border-green-700 px-3 py-1 rounded text-green-300";
+                alert("Sistemə uğurla giriş edildi! İndi CV yükləyə bilərsiniz.");
+                searchCandidates(); // İlkin siyahını çəkirik
+            } else {
+                alert("Giriş uğursuz oldu! İstifadəçi adı və ya şifrə səhvdir.");
+            }
+        } catch (err) {
+            alert("Backend-ə bağlanmaq mümkün olmadı: " + err);
+        }
+    }
+
+    // 2. Zip Faylını Yükləyən funksiya (Spring Batch tətikləyici)
+    async function uploadZip() {
+        if (!jwtToken) { return alert("Zəhmət olmasa əvvəlcə giriş edin və token alın!"); }
+
+        const fileInput = document.getElementById("zipFile");
+        if (fileInput.files.length === 0) { return alert("Zəhmət olmasa bir .zip faylı seçin!"); }
+
+        const formData = new FormData();
+        formData.append("file", fileInput.files[0]);
+
+        const progressDiv = document.getElementById("uploadProgress");
+        progressDiv.innerText = "⏳ Batch Job işə salınır, CV-lər emal olunur... Gözləyin...";
+
+        try {
+            const response = await fetch('/api/v1/cv/upload', {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + jwtToken },
+                body: formData
+            });
+
+            const msg = await response.text();
+            progressDiv.innerText = "";
+            alert(msg);
+            searchCandidates(); // Cədvəli yeniləyirik
+        } catch (err) {
+            progressDiv.innerText = "";
+            alert("Yükləmə zamanı xəta: " + err);
+        }
+    }
+
+    // 3. Dinamik Axtarış və Filtrləmə funksiyası
+    async function searchCandidates() {
+        if (!jwtToken) { return alert("Bu məlumatları görmək üçün giriş etməlisiniz!"); }
+
+        const skill = document.getElementById("searchSkill").value;
+        const minExp = document.getElementById("searchExp").value;
+
+        let url = `/api/v1/cv/search?minExperience=${minExp || 0}`;
+        if (skill) url += `&skill=${encodeURIComponent(skill)}`;
+
+        try {
+            const response = await fetch(url, {
+                headers: { 'Authorization': 'Bearer ' + jwtToken }
+            });
+            const data = await response.json();
+
+            const tbody = document.getElementById("candidateTableBody");
+            tbody.innerHTML = "";
+
+            if (data.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-gray-500">Heç bir namizəd tapılmadı.</td></tr>`;
+                return;
+            }
+
+            data.forEach(c => {
+                tbody.innerHTML += `
+                        <tr class="hover:bg-gray-700/50 transition">
+                            <td class="p-3 font-mono text-xs text-indigo-400">${c.id}</td>
+                            <td class="p-3 font-medium text-white">${c.fullName}</td>
+                            <td class="p-3">${c.yearsOfExperience} il</td>
+                            <td class="p-3"><span class="bg-gray-900 px-2 py-1 rounded text-xs text-green-400 border border-gray-700">${c.skills}</span></td>
+                            <td class="p-3 text-gray-400">${c.location}</td>
+                            <td class="p-3"><span class="px-2 py-0.5 rounded text-xs ${c.preferredJobType === 'Remote' ? 'bg-blue-900 text-blue-200' : 'bg-amber-950 text-amber-300'}">${c.preferredJobType}</span></td>
+                        </tr>
+                    `;
+            });
+        } catch (err) {
+            console.error("Axtarış xətası:", err);
+        }
+    }
+
+    // 4. CSV Faylını Endirən funksiya (Tamamilə Yenilənmiş Zəmanətli Variant)
+    function exportCsv() {
+        if (!jwtToken) { return alert("Hesabatı endirmək üçün əvvəlcə giriş etməlisiniz!"); }
+
+        fetch('/api/v1/cv/export', {
+            headers: { 'Authorization': 'Bearer ' + jwtToken }
+        })
+            .then(response => {
+                // Əgər backend-dən uğurlu cavab (200 OK) gəlmədisə, dərhal xətanı tuturuq
+                if (!response.ok) {
+                    throw new Error("Backend hesabatı yarada bilmədi. Status: " + response.status);
+                }
+                return response.blob(); // Axını (Stream) fayl obyektinə çeviririk
+            })
+            .then(blob => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = "candidates_report.csv";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url); // Yaddaş təmizliyi üçün vacibdir
+            })
+            .catch(err => alert("Hesabat endirilərkən xəta baş verdi: " + err.message));
+    }
+</script>
+</body>
+</html>
